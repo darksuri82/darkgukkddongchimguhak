@@ -204,8 +204,10 @@
       </div>
 
       <article class="question-card" id="question-card">
-        <!-- Handwritten Ink Canvas layered over entire question + explanation card -->
+        <!-- Dual-Layer Ink Canvas (committed + zero-lag live stroke) & Eraser Ring -->
         <canvas id="ink-canvas" class="ink-canvas" aria-hidden="true"></canvas>
+        <canvas id="ink-live-canvas" class="ink-canvas ink-live-canvas" aria-hidden="true"></canvas>
+        <div id="eraser-cursor" class="eraser-cursor" hidden aria-hidden="true"></div>
 
         <div class="question-meta">
           <div class="question-meta-left">

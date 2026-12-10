@@ -66,6 +66,8 @@
 
   const questionCardEl = document.getElementById("question-card");
   const inkCanvasEl = document.getElementById("ink-canvas");
+  const inkLiveCanvasEl = document.getElementById("ink-live-canvas");
+  const eraserCursorEl = document.getElementById("eraser-cursor");
   const btnToolPen = document.getElementById("btn-tool-pen");
   const btnToolHighlighter = document.getElementById("btn-tool-highlighter");
   const btnToolEraser = document.getElementById("btn-tool-eraser");
@@ -967,8 +969,14 @@
   });
 
   // Init Ink Overlay
-  if (window.InkOverlay && questionCardEl && inkCanvasEl) {
-    window.InkOverlay.init(questionCardEl, inkCanvasEl, updateInkToolbarUI);
+  if (window.InkOverlay && questionCardEl && inkCanvasEl && inkLiveCanvasEl) {
+    window.InkOverlay.init(
+      questionCardEl,
+      inkCanvasEl,
+      inkLiveCanvasEl,
+      eraserCursorEl,
+      updateInkToolbarUI
+    );
   }
 
   // Init App

@@ -8,6 +8,8 @@
   const STORAGE_WRONG_KEY = "acupuncture_quiz_wrong_ids_v1";
   const STORAGE_BOOKMARK_KEY = "acupuncture_quiz_bookmarks_v1";
   const STORAGE_PREFS_KEY = "acupuncture_quiz_prefs_v1";
+  const STORAGE_SESSION_KEY = "acupuncture_quiz_active_session_v1";
+  const QUESTION_BY_ID = new Map(ALL_QUESTIONS.map((q) => [q.id, q]));
 
   const WEEK_META = [
     { week: 6, label: "6주차", topics: "脹滿 · 積聚 · 黃疸 · 脇痛 · 鬱症" },
@@ -22,6 +24,7 @@
   let session = {
     modeLabel: "",
     sourceFn: null,
+    sourceSpec: null,
     repeatWrong: false,
     items: [],
     cursor: 0,
@@ -556,17 +559,171 @@
       btn.addEventListener("click", () => {
         const isRandom = optWeekRandom.checked;
         const label = isRandom ? `${w.label} (랜덤)` : `${w.label} (순서대로)`;
-        startSession(label, () => {
-          const list = filterByMcqOption(ALL_QUESTIONS.filter((q) => q.week === w.week));
-          return isRandom ? shuffleArray(list) : list;
-        });
+        const spec = { type: "week", week: w.week, random: isRandom };
+        startSession(label, buildSourceFn(spec), spec);
       });
       weekGridEl.appendChild(btn);
     });
   }
 
+  function buildSourceFn(spec) {
+    if (!spec) return null;
+    switch (spec.type) {
+      case "all-ordered":
+        return () => filterByMcqOption(ALL_QUESTIONS);
+      case "all-random":
+        return () => shuffleArray(filterByMcqOption(ALL_QUESTIONS));
+      case "week":
+        return () => {
+          const list = filterByMcqOption(ALL_QUESTIONS.filter((q) => q.week === spec.week));
+          return spec.random ? shuffleArray(list) : list;
+        };
+      case "bookmarks":
+        return () => {
+          const ids = getBookmarkIds();
+          return ALL_QUESTIONS.filter((q) => ids.includes(q.id));
+        };
+      case "wrong":
+        return () => {
+          const wrongIds = getSavedWrongIds();
+          const list = ALL_QUESTIONS.filter((q) => wrongIds.includes(q.id));
+          return shuffleArray(list);
+        };
+      case "retry-ids":
+        return () => {
+          const ids = Array.isArray(spec.ids) ? spec.ids : [];
+          return shuffleArray(ALL_QUESTIONS.filter((q) => ids.includes(q.id)));
+        };
+      default:
+        return null;
+    }
+  }
+
+  function serializeSession(strokeMode) {
+    return JSON.stringify({
+      v: 1,
+      modeLabel: session.modeLabel,
+      sourceSpec: session.sourceSpec,
+      repeatWrong: session.repeatWrong,
+      cursor: session.cursor,
+      initialTotal: session.initialTotal,
+      completedCount: session.completedCount,
+      mcqCorrectCount: session.mcqCorrectCount,
+      mcqWrongCount: session.mcqWrongCount,
+      shortViewedCount: session.shortViewedCount,
+      totalAttempts: session.totalAttempts,
+      sessionWrongIds: session.sessionWrongIds,
+      detailExpanded: session.detailExpanded,
+      items: session.items.map((it, idx) => ({
+        qId: it.q.id,
+        isRetry: Boolean(it.isRetry),
+        answered: Boolean(it.answered),
+        shuffledChoices: it.shuffledChoices || null,
+        selectedIdx: typeof it.selectedIdx === "number" ? it.selectedIdx : null,
+        wasCorrect: typeof it.wasCorrect === "boolean" ? it.wasCorrect : null,
+        requeued: Boolean(it.requeued),
+        strokes:
+          strokeMode === "all"
+            ? it.strokes || []
+            : strokeMode === "current-only" && idx === session.cursor
+            ? it.strokes || []
+            : []
+      }))
+    });
+  }
+
+  function saveSessionState() {
+    if (quizView.hidden || !session.items.length) return;
+    saveCurrentStrokes();
+    const modes = ["all", "current-only", "none"];
+    for (let i = 0; i < modes.length; i++) {
+      try {
+        localStorage.setItem(STORAGE_SESSION_KEY, serializeSession(modes[i]));
+        return;
+      } catch {
+        // Fallback if stroke payload exceeds localStorage quota
+      }
+    }
+  }
+
+  function clearSavedSession() {
+    try {
+      localStorage.removeItem(STORAGE_SESSION_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  function restoreSavedSession() {
+    try {
+      const raw = localStorage.getItem(STORAGE_SESSION_KEY);
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      if (!saved || !Array.isArray(saved.items) || !saved.items.length) {
+        clearSavedSession();
+        return false;
+      }
+
+      const items = [];
+      for (let i = 0; i < saved.items.length; i++) {
+        const it = saved.items[i];
+        const q = QUESTION_BY_ID.get(it.qId);
+        if (!q) continue;
+        items.push({
+          q,
+          isRetry: Boolean(it.isRetry),
+          answered: Boolean(it.answered),
+          shuffledChoices: Array.isArray(it.shuffledChoices) ? it.shuffledChoices : null,
+          selectedIdx: typeof it.selectedIdx === "number" ? it.selectedIdx : null,
+          wasCorrect: typeof it.wasCorrect === "boolean" ? it.wasCorrect : null,
+          requeued: Boolean(it.requeued),
+          strokes: Array.isArray(it.strokes) ? it.strokes : []
+        });
+      }
+
+      if (!items.length) {
+        clearSavedSession();
+        return false;
+      }
+
+      const cursor = Math.min(Math.max(0, Number(saved.cursor) || 0), items.length - 1);
+      const sourceSpec = saved.sourceSpec || null;
+      const savedDetailExpanded =
+        typeof saved.detailExpanded === "boolean" ? saved.detailExpanded : optDetailAuto.checked;
+
+      session = {
+        modeLabel: saved.modeLabel || "기출 풀이",
+        sourceFn: buildSourceFn(sourceSpec),
+        sourceSpec,
+        repeatWrong: Boolean(saved.repeatWrong),
+        items,
+        cursor,
+        initialTotal: Number(saved.initialTotal) || items.length,
+        completedCount: Number(saved.completedCount) || 0,
+        mcqCorrectCount: Number(saved.mcqCorrectCount) || 0,
+        mcqWrongCount: Number(saved.mcqWrongCount) || 0,
+        shortViewedCount: Number(saved.shortViewedCount) || 0,
+        totalAttempts: Number(saved.totalAttempts) || 0,
+        sessionWrongIds: Array.isArray(saved.sessionWrongIds) ? saved.sessionWrongIds : [],
+        detailExpanded: savedDetailExpanded
+      };
+
+      quizModeLabelEl.textContent = session.modeLabel;
+      quizRepeatChipEl.hidden = !session.repeatWrong;
+      showView("quiz");
+      renderCurrentItem();
+      if (items[cursor].answered && !detailGuideWrapEl.hidden) {
+        setDetailExpanded(savedDetailExpanded);
+      }
+      return true;
+    } catch {
+      clearSavedSession();
+      return false;
+    }
+  }
+
   // Start Session
-  function startSession(modeLabel, sourceFn) {
+  function startSession(modeLabel, sourceFn, sourceSpec) {
     const list = sourceFn();
     if (!list.length) return;
 
@@ -575,6 +732,7 @@
     session = {
       modeLabel,
       sourceFn,
+      sourceSpec: sourceSpec || null,
       repeatWrong,
       items: list.map((q) => ({
         q,
@@ -601,6 +759,7 @@
     quizRepeatChipEl.hidden = !repeatWrong;
     showView("quiz");
     renderCurrentItem();
+    saveSessionState();
   }
 
   function getCurrentItem() {
@@ -828,6 +987,7 @@
     updateQuizTopbar();
     showExplanation(q);
     updateNavBars(item);
+    saveSessionState();
   }
 
   function handleRevealShort() {
@@ -844,6 +1004,7 @@
     updateQuizTopbar();
     showExplanation(q);
     updateNavBars(item);
+    saveSessionState();
   }
 
   function goPrev() {
@@ -851,6 +1012,7 @@
     saveCurrentStrokes();
     session.cursor -= 1;
     renderCurrentItem();
+    saveSessionState();
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
@@ -862,11 +1024,13 @@
     if (session.cursor < session.items.length - 1) {
       session.cursor += 1;
       renderCurrentItem();
+      saveSessionState();
       window.scrollTo({ top: 0, behavior: "instant" });
     } else {
       if (window.InkOverlay) {
         window.InkOverlay.clear();
       }
+      clearSavedSession();
       renderResult();
     }
   }
@@ -911,18 +1075,18 @@
 
   // Event Listeners
   document.getElementById("btn-all-ordered").addEventListener("click", () => {
-    startSession("전체 순서대로", () => filterByMcqOption(ALL_QUESTIONS));
+    const spec = { type: "all-ordered" };
+    startSession("전체 순서대로", buildSourceFn(spec), spec);
   });
 
   document.getElementById("btn-all-random").addEventListener("click", () => {
-    startSession("전체 랜덤", () => shuffleArray(filterByMcqOption(ALL_QUESTIONS)));
+    const spec = { type: "all-random" };
+    startSession("전체 랜덤", buildSourceFn(spec), spec);
   });
 
   document.getElementById("btn-study-bookmarks").addEventListener("click", () => {
-    startSession("헷갈리는 문제", () => {
-      const ids = getBookmarkIds();
-      return ALL_QUESTIONS.filter((q) => ids.includes(q.id));
-    });
+    const spec = { type: "bookmarks" };
+    startSession("헷갈리는 문제", buildSourceFn(spec), spec);
   });
 
   document.getElementById("btn-clear-bookmarks").addEventListener("click", () => {
@@ -931,11 +1095,8 @@
   });
 
   document.getElementById("btn-retry-wrong").addEventListener("click", () => {
-    startSession("오답 노트", () => {
-      const wrongIds = getSavedWrongIds();
-      const list = ALL_QUESTIONS.filter((q) => wrongIds.includes(q.id));
-      return shuffleArray(list);
-    });
+    const spec = { type: "wrong" };
+    startSession("오답 노트", buildSourceFn(spec), spec);
   });
 
   document.getElementById("btn-clear-wrong").addEventListener("click", () => {
@@ -955,6 +1116,7 @@
     if (window.InkOverlay) {
       window.InkOverlay.clear();
     }
+    clearSavedSession();
     renderHome();
     showView("home");
   });
@@ -968,6 +1130,7 @@
 
   btnToggleDetail.addEventListener("click", () => {
     setDetailExpanded(!session.detailExpanded);
+    saveSessionState();
   });
 
   // Helper for 0ms instant toolbar tap (pointerdown instead of delayed click)
@@ -991,7 +1154,10 @@
   bindInstantTap(btnToolHighlighter, () => window.InkOverlay && window.InkOverlay.setTool("highlighter"));
   bindInstantTap(btnToolEraser, () => window.InkOverlay && window.InkOverlay.setTool("eraser"));
   bindInstantTap(btnToolClear, () => {
-    if (!btnToolClear.disabled && window.InkOverlay) window.InkOverlay.clear();
+    if (!btnToolClear.disabled && window.InkOverlay) {
+      window.InkOverlay.clear();
+      saveSessionState();
+    }
   });
 
   penSwatchBtns.forEach((btn) => {
@@ -1017,18 +1183,18 @@
 
   btnResultRetryWrong.addEventListener("click", () => {
     const ids = session.sessionWrongIds.slice();
-    startSession("이번 세션 오답 다시 풀기", () => {
-      return shuffleArray(ALL_QUESTIONS.filter((q) => ids.includes(q.id)));
-    });
+    const spec = { type: "retry-ids", ids };
+    startSession("이번 세션 오답 다시 풀기", buildSourceFn(spec), spec);
   });
 
   document.getElementById("btn-result-restart").addEventListener("click", () => {
     if (session.sourceFn) {
-      startSession(session.modeLabel, session.sourceFn);
+      startSession(session.modeLabel, session.sourceFn, session.sourceSpec);
     }
   });
 
   document.getElementById("btn-result-home").addEventListener("click", () => {
+    clearSavedSession();
     renderHome();
     showView("home");
   });
@@ -1093,8 +1259,24 @@
     );
   }
 
+  // Persist active quiz session (including current ink strokes) on reload / tab hide
+  function persistActiveSession() {
+    if (!quizView.hidden && session.items.length > 0) {
+      saveSessionState();
+    }
+  }
+  window.addEventListener("pagehide", persistActiveSession);
+  window.addEventListener("beforeunload", persistActiveSession);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      persistActiveSession();
+    }
+  });
+
   // Init App
   loadPrefs();
   renderHome();
-  showView("home");
+  if (!restoreSavedSession()) {
+    showView("home");
+  }
 })();

@@ -31,6 +31,9 @@
     eraserMode: "stroke", // "stroke" | "area"
     eraserSize: 24,
 
+    // S Pen side-button temporary eraser override
+    tempEraserActive: false,
+
     strokes: [],
     currentStroke: null,
     activePointerId: null,
@@ -201,8 +204,21 @@
       return smoothed;
     },
 
-    showEraserCursor(x, y) {
-      if (!this.eraserCursorEl || this.tool !== "eraser") return;
+    isStylusSideButtonEraser(e) {
+      // S Pen barrel/side button & hardware eraser bit:
+      // buttons & 32 (0x20: eraser), buttons & 2 (0x02: S Pen side button), button === 5 or 2
+      return Boolean((e.buttons & 32) || (e.buttons & 2) || e.button === 5 || e.button === 2);
+    },
+
+    getEffectiveTool(e) {
+      if (e && this.isStylusSideButtonEraser(e)) {
+        return "eraser";
+      }
+      return this.tool;
+    },
+
+    showEraserCursor(x, y, forceShow) {
+      if (!this.eraserCursorEl || (!forceShow && this.tool !== "eraser")) return;
       const isStroke = this.eraserMode === "stroke";
       const diameter = isStroke ? STROKE_ERASER_RADIUS * 2 : this.eraserSize;
       const half = diameter / 2;
@@ -395,7 +411,7 @@
           this.eraseStrokesAt(batch[i]);
         }
         const last = batch[batch.length - 1];
-        this.showEraserCursor(last.x, last.y);
+        this.showEraserCursor(last.x, last.y, true);
         return;
       }
 
@@ -421,14 +437,15 @@
 
       if (stroke.tool === "eraser") {
         const last = batch[batch.length - 1];
-        this.showEraserCursor(last.x, last.y);
+        this.showEraserCursor(last.x, last.y, true);
       } else if (added && stroke.tool === "highlighter") {
         this.liveCtx.clearRect(0, 0, this.width, this.height);
         this.drawHighlighterPathOn(this.liveCtx, stroke);
       }
     },
 
-    startStylusStroke(pointerId, startRawPt) {
+    startStylusStroke(pointerId, startRawPt, toolOverride) {
+      const effectiveTool = toolOverride || this.tool;
       this.syncSize(false);
       this.isPenDown = true;
       this.activePointerId = pointerId;
@@ -438,20 +455,20 @@
 
       const pt = this.smoothPoint(startRawPt);
 
-      if (this.tool === "eraser" && this.eraserMode === "stroke") {
+      if (effectiveTool === "eraser" && this.eraserMode === "stroke") {
         this.isErasingStroke = true;
-        this.showEraserCursor(startRawPt.x, startRawPt.y);
+        this.showEraserCursor(startRawPt.x, startRawPt.y, true);
         this.eraseStrokesAt(startRawPt);
         return;
       }
 
       const stroke = {
-        tool: this.tool,
-        color: this.tool === "highlighter" ? this.highlighterColor : this.penColor,
+        tool: effectiveTool,
+        color: effectiveTool === "highlighter" ? this.highlighterColor : this.penColor,
         width:
-          this.tool === "highlighter"
+          effectiveTool === "highlighter"
             ? this.highlighterWidth
-            : this.tool === "eraser"
+            : effectiveTool === "eraser"
             ? this.eraserSize
             : this.penWidth,
         points: [pt]
@@ -466,7 +483,7 @@
         this.strokes.push(stroke);
         this.drawSegmentOn(this.ctx, stroke, 0);
         if (stroke.tool === "eraser") {
-          this.showEraserCursor(startRawPt.x, startRawPt.y);
+          this.showEraserCursor(startRawPt.x, startRawPt.y, true);
         }
       }
       this.emitState();
@@ -502,13 +519,11 @@
       this.activePointerId = null;
       this.isErasingStroke = false;
       this.isPenDown = false;
+      this.tempEraserActive = false;
       this.lastSmoothedPt = null;
       this.lastPenEndTime = performance.now();
       document.body.classList.remove("is-pen-writing");
-
-      if (this.tool === "eraser") {
-        this.hideEraserCursor();
-      }
+      this.hideEraserCursor();
     },
 
     forceResetPenState() {
@@ -576,9 +591,13 @@
           return;
         }
 
+        const effectiveTool = this.getEffectiveTool(e);
+        this.tempEraserActive = effectiveTool === "eraser" && this.tool !== "eraser";
+
         // Choice buttons: if stylus drags >= 6px -> draw; if quick tap -> select choice!
+        // (When S Pen side-button eraser is held, erase immediately without tapping choice)
         const choiceBtn = e.target && e.target.closest(".choice-btn");
-        if (choiceBtn && !choiceBtn.disabled) {
+        if (choiceBtn && !choiceBtn.disabled && !this.tempEraserActive) {
           e.preventDefault();
           try {
             this.cardEl.setPointerCapture(e.pointerId);
@@ -588,7 +607,8 @@
           this.pendingChoiceTap = {
             pointerId: e.pointerId,
             btn: choiceBtn,
-            startRaw: this.getRawPoint(e)
+            startRaw: this.getRawPoint(e),
+            effectiveTool
           };
           return;
         }
@@ -600,7 +620,7 @@
         } catch {
           // ignore
         }
-        this.startStylusStroke(e.pointerId, this.getRawPoint(e));
+        this.startStylusStroke(e.pointerId, this.getRawPoint(e), effectiveTool);
       });
 
       this.cardEl.addEventListener("pointermove", (e) => {
@@ -613,19 +633,23 @@
           const dy = cur.y - this.pendingChoiceTap.startRaw.y;
           if (dx * dx + dy * dy >= CHOICE_DRAG_THRESHOLD_PX * CHOICE_DRAG_THRESHOLD_PX) {
             const startRaw = this.pendingChoiceTap.startRaw;
+            const effTool = this.pendingChoiceTap.effectiveTool;
             this.pendingChoiceTap = null;
-            this.startStylusStroke(e.pointerId, startRaw);
+            this.startStylusStroke(e.pointerId, startRaw, effTool);
             this.pendingPoints.push(cur);
             this.scheduleFlush();
           }
           return;
         }
 
-        // Hover preview for eraser ring (Apple Pencil Hover / S Pen Air Hover)
+        // Hover preview for eraser ring (including S Pen Air Hover with side button held!)
         if (this.activePointerId === null) {
-          if (this.tool === "eraser") {
+          const effTool = this.getEffectiveTool(e);
+          if (effTool === "eraser") {
             const pt = this.getRawPoint(e);
-            this.showEraserCursor(pt.x, pt.y);
+            this.showEraserCursor(pt.x, pt.y, true);
+          } else {
+            this.hideEraserCursor();
           }
           return;
         }
@@ -654,8 +678,11 @@
       this.cardEl.addEventListener("pointerup", finish);
       this.cardEl.addEventListener("pointercancel", finish);
 
-      // Block native text selection while writing on tablet/desktop
+      // Block native text selection & S Pen side-button context menu while writing
       this.cardEl.addEventListener("selectstart", (e) => {
+        e.preventDefault();
+      });
+      this.cardEl.addEventListener("contextmenu", (e) => {
         e.preventDefault();
       });
 

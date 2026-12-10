@@ -113,9 +113,18 @@
   const guideTableEl = document.getElementById("guide-table");
   const guideTipEl = document.getElementById("guide-tip");
 
+  const quizQuickNextEl = document.getElementById("quiz-quick-next");
+  const requeueNoticeTopEl = document.getElementById("requeue-notice-top");
+  const btnNextQuestionTop = document.getElementById("btn-next-question-top");
+
   const quizFooterEl = document.getElementById("quiz-footer");
   const requeueNoticeEl = document.getElementById("requeue-notice");
   const btnNextQuestion = document.getElementById("btn-next-question");
+
+  // Cache ink sub-option buttons for zero-latency switching
+  const penSwatchBtns = Array.from(document.querySelectorAll("[data-pen-color]"));
+  const hlSwatchBtns = Array.from(document.querySelectorAll("[data-hl-color]"));
+  const eraserModeBtns = Array.from(document.querySelectorAll("[data-eraser-mode]"));
 
   const resModeLabelEl = document.getElementById("result-mode-label");
   const resPercentEl = document.getElementById("result-percent");
@@ -475,7 +484,7 @@
     btnToolClear.disabled = !state.hasStrokes;
 
     // Pen color & dot preview
-    document.querySelectorAll("[data-pen-color]").forEach((btn) => {
+    penSwatchBtns.forEach((btn) => {
       btn.classList.toggle("is-selected", btn.dataset.penColor === state.penColor);
     });
     const penDotPx = Math.round(4 + state.penWidth * 1.6);
@@ -484,7 +493,7 @@
     penSizeDotEl.style.background = state.penColor;
 
     // Highlighter color & dot preview
-    document.querySelectorAll("[data-hl-color]").forEach((btn) => {
+    hlSwatchBtns.forEach((btn) => {
       btn.classList.toggle("is-selected", btn.dataset.hlColor === state.highlighterColor);
     });
     const hlDotPx = Math.round(6 + (state.highlighterWidth - 10) * 0.45);
@@ -493,7 +502,7 @@
     hlSizeDotEl.style.background = state.highlighterColor.replace(/0\.\d+\)/, "0.85)");
 
     // Eraser mode & area size preview
-    document.querySelectorAll("[data-eraser-mode]").forEach((btn) => {
+    eraserModeBtns.forEach((btn) => {
       btn.classList.toggle("is-selected", btn.dataset.eraserMode === state.eraserMode);
     });
     eraserSizeWrapEl.hidden = state.eraserMode !== "area";
@@ -643,6 +652,8 @@
     // Reset explanation & footer
     expBoxEl.hidden = true;
     detailGuideWrapEl.hidden = true;
+    quizQuickNextEl.hidden = true;
+    requeueNoticeTopEl.hidden = true;
     quizFooterEl.hidden = true;
     requeueNoticeEl.hidden = true;
 
@@ -730,6 +741,7 @@
       session.completedCount += 1;
       removeWrongId(q.id);
       requeueNoticeEl.hidden = true;
+      requeueNoticeTopEl.hidden = true;
     } else {
       session.mcqWrongCount += 1;
       if (!session.sessionWrongIds.includes(q.id)) {
@@ -740,17 +752,21 @@
       if (session.repeatWrong) {
         session.queue.push({ q, isRetry: true });
         requeueNoticeEl.hidden = false;
+        requeueNoticeTopEl.hidden = false;
       } else {
         session.completedCount += 1;
         requeueNoticeEl.hidden = true;
+        requeueNoticeTopEl.hidden = true;
       }
     }
 
     updateQuizTopbar();
     showExplanation(q);
 
-    const isLast = session.queue.length === 0;
-    btnNextQuestion.textContent = isLast ? "결과 보기 →" : "다음 문제 →";
+    const nextLabel = session.queue.length === 0 ? "결과 보기 →" : "다음 문제 →";
+    btnNextQuestion.textContent = nextLabel;
+    btnNextQuestionTop.textContent = nextLabel;
+    quizQuickNextEl.hidden = false;
     quizFooterEl.hidden = false;
   }
 
@@ -764,12 +780,15 @@
     btnRevealShort.hidden = true;
     shortResultEl.hidden = false;
     requeueNoticeEl.hidden = true;
+    requeueNoticeTopEl.hidden = true;
 
     updateQuizTopbar();
     showExplanation(q);
 
-    const isLast = session.queue.length === 0;
-    btnNextQuestion.textContent = isLast ? "결과 보기 →" : "다음 문제 →";
+    const nextLabel = session.queue.length === 0 ? "결과 보기 →" : "다음 문제 →";
+    btnNextQuestion.textContent = nextLabel;
+    btnNextQuestionTop.textContent = nextLabel;
+    quizQuickNextEl.hidden = false;
     quizFooterEl.hidden = false;
   }
 
@@ -884,29 +903,48 @@
     setDetailExpanded(!session.detailExpanded);
   });
 
-  // Ink Toolbar Buttons & Sub-options
-  btnToolPen.addEventListener("click", () => window.InkOverlay && window.InkOverlay.setTool("pen"));
-  btnToolHighlighter.addEventListener("click", () => window.InkOverlay && window.InkOverlay.setTool("highlighter"));
-  btnToolEraser.addEventListener("click", () => window.InkOverlay && window.InkOverlay.setTool("eraser"));
-  btnToolClear.addEventListener("click", () => window.InkOverlay && window.InkOverlay.clear());
+  // Helper for 0ms instant toolbar tap (pointerdown instead of delayed click)
+  function bindInstantTap(el, handler) {
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.preventDefault();
+      handler();
+    });
+    // Keyboard accessibility fallback
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handler();
+      }
+    });
+  }
 
-  document.querySelectorAll("[data-pen-color]").forEach((btn) => {
-    btn.addEventListener("click", () => window.InkOverlay && window.InkOverlay.setPenColor(btn.dataset.penColor));
+  // Ink Toolbar Buttons & Sub-options (0ms instant switch!)
+  bindInstantTap(btnToolPen, () => window.InkOverlay && window.InkOverlay.setTool("pen"));
+  bindInstantTap(btnToolHighlighter, () => window.InkOverlay && window.InkOverlay.setTool("highlighter"));
+  bindInstantTap(btnToolEraser, () => window.InkOverlay && window.InkOverlay.setTool("eraser"));
+  bindInstantTap(btnToolClear, () => {
+    if (!btnToolClear.disabled && window.InkOverlay) window.InkOverlay.clear();
+  });
+
+  penSwatchBtns.forEach((btn) => {
+    bindInstantTap(btn, () => window.InkOverlay && window.InkOverlay.setPenColor(btn.dataset.penColor));
   });
   rangePenWidth.addEventListener("input", () => window.InkOverlay && window.InkOverlay.setPenWidth(rangePenWidth.value));
 
-  document.querySelectorAll("[data-hl-color]").forEach((btn) => {
-    btn.addEventListener("click", () => window.InkOverlay && window.InkOverlay.setHighlighterColor(btn.dataset.hlColor));
+  hlSwatchBtns.forEach((btn) => {
+    bindInstantTap(btn, () => window.InkOverlay && window.InkOverlay.setHighlighterColor(btn.dataset.hlColor));
   });
   rangeHlWidth.addEventListener("input", () => window.InkOverlay && window.InkOverlay.setHighlighterWidth(rangeHlWidth.value));
 
-  document.querySelectorAll("[data-eraser-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => window.InkOverlay && window.InkOverlay.setEraserMode(btn.dataset.eraserMode));
+  eraserModeBtns.forEach((btn) => {
+    bindInstantTap(btn, () => window.InkOverlay && window.InkOverlay.setEraserMode(btn.dataset.eraserMode));
   });
   rangeEraserSize.addEventListener("input", () => window.InkOverlay && window.InkOverlay.setEraserSize(rangeEraserSize.value));
 
   btnRevealShort.addEventListener("click", handleRevealShort);
   btnNextQuestion.addEventListener("click", goNext);
+  btnNextQuestionTop.addEventListener("click", goNext);
 
   btnResultRetryWrong.addEventListener("click", () => {
     const ids = session.sessionWrongIds.slice();

@@ -3,19 +3,16 @@
 
   /**
    * Pro-grade Tablet Stylus Ink Engine (Apple Pencil / S Pen)
-   * 1. Bulletproof Palm Rejection:
-   *    - Tracks pen hover & active drawing timestamps (650ms palm cooldown)
-   *    - Blocks large-area palm touches (>= 34px) in capture phase so palm NEVER clicks buttons
-   *    - Stylus-only drawing (pointerType === "pen"): finger touches always scroll/tap cleanly
-   * 2. Ultra-Smooth, Zero-Jitter, Zero-Buffering 120Hz Rendering:
-   *    - Dual-canvas architecture: committed layer (#ink-canvas) + live stroke layer (#ink-live-canvas)
-   *    - EMA coordinate & pressure smoothing eliminates diagonal jitter & width flicker
-   *    - rAF-batched coalesced event flushing prevents input lag/buffering
-   * 3. Visible Circular Eraser Cursor Ring:
-   *    - Shows exact contact circle for BOTH 영역 지우개 (exact eraserSize) & 획 지우개 (exact hit radius)
+   * - Strict active-writing-only palm lock:
+   *   Buttons & choices ALWAYS work normally with finger/mouse when NOT actively writing.
+   *   Only blocks stray touch/clicks while pen is actively touching the screen (isPenDown)
+   *   plus a brief 180ms lift-off guard — never blocks on hover or normal finger contact size!
+   * - Smart stylus tap vs draw on choice buttons:
+   *   Quick stylus tap (< 6px drag) selects the choice; dragging (>= 6px) draws without clicking!
+   * - Dual-canvas 120Hz rAF-batched EMA smoothing + visible circular eraser ring (stroke & area)
    */
-  const PALM_COOLDOWN_MS = 650;
-  const PALM_MIN_SIZE_PX = 34;
+  const LIFT_GUARD_MS = 180;
+  const CHOICE_DRAG_THRESHOLD_PX = 6;
   const STROKE_ERASER_RADIUS = 13;
 
   const InkOverlay = {
@@ -39,8 +36,10 @@
     activePointerId: null,
     isErasingStroke: false,
     isPenDown: false,
-    lastPenTime: 0,
-    blockClickUntil: 0,
+    lastPenEndTime: 0,
+
+    // Deferred start when stylus touches a choice button (tap selects, drag draws)
+    pendingChoiceTap: null,
 
     // rAF render batching
     pendingPoints: [],
@@ -131,6 +130,7 @@
       this.strokes = [];
       this.currentStroke = null;
       this.activePointerId = null;
+      this.pendingChoiceTap = null;
       this.isErasingStroke = false;
       this.isPenDown = false;
       this.pendingPoints = [];
@@ -151,7 +151,6 @@
       const rect = this.cardEl.getBoundingClientRect();
       const newW = Math.max(1, Math.round(rect.width));
       const newH = Math.max(1, Math.round(rect.height));
-      // Cap at 2x DPR for crisp Retina rendering without 3x GPU fill-rate stutter
       const newDpr = Math.min(window.devicePixelRatio || 1, 2);
 
       if (!force && newW === this.width && newH === this.height && newDpr === this.dpr) {
@@ -191,7 +190,6 @@
         this.lastSmoothedPt = { x: raw.x, y: raw.y, p: raw.p };
         return this.lastSmoothedPt;
       }
-      // Exponential moving average: removes sub-pixel tremor while preserving fast strokes
       const alphaPos = 0.68;
       const alphaPres = 0.35;
       const smoothed = {
@@ -203,7 +201,6 @@
       return smoothed;
     },
 
-    // Eraser Cursor Ring
     showEraserCursor(x, y) {
       if (!this.eraserCursorEl || this.tool !== "eraser") return;
       const isStroke = this.eraserMode === "stroke";
@@ -413,7 +410,6 @@
         const prev = pts[pts.length - 1];
         const dx = pt.x - prev.x;
         const dy = pt.y - prev.y;
-        // Skip sub-pixel noise (< 1px)
         if (dx * dx + dy * dy < 1.0) continue;
         pts.push(pt);
         added = true;
@@ -427,28 +423,25 @@
         const last = batch[batch.length - 1];
         this.showEraserCursor(last.x, last.y);
       } else if (added && stroke.tool === "highlighter") {
-        // Draw ONLY the active highlighter stroke on liveCanvas -> O(1) zero buffering!
         this.liveCtx.clearRect(0, 0, this.width, this.height);
         this.drawHighlighterPathOn(this.liveCtx, stroke);
       }
     },
 
-    startStylusAction(e) {
+    startStylusStroke(pointerId, startRawPt) {
       this.syncSize(false);
       this.isPenDown = true;
-      this.lastPenTime = performance.now();
-      this.activePointerId = e.pointerId;
+      this.activePointerId = pointerId;
       this.pendingPoints = [];
       this.lastSmoothedPt = null;
       document.body.classList.add("is-pen-writing");
 
-      const raw = this.getRawPoint(e);
-      const pt = this.smoothPoint(raw);
+      const pt = this.smoothPoint(startRawPt);
 
       if (this.tool === "eraser" && this.eraserMode === "stroke") {
         this.isErasingStroke = true;
-        this.showEraserCursor(raw.x, raw.y);
-        this.eraseStrokesAt(raw);
+        this.showEraserCursor(startRawPt.x, startRawPt.y);
+        this.eraseStrokesAt(startRawPt);
         return;
       }
 
@@ -473,23 +466,31 @@
         this.strokes.push(stroke);
         this.drawSegmentOn(this.ctx, stroke, 0);
         if (stroke.tool === "eraser") {
-          this.showEraserCursor(raw.x, raw.y);
+          this.showEraserCursor(startRawPt.x, startRawPt.y);
         }
       }
       this.emitState();
     },
 
     endStylusAction(e) {
+      // Case 1: Stylus tapped a choice button without dragging -> click that choice!
+      if (this.pendingChoiceTap && e.pointerId === this.pendingChoiceTap.pointerId) {
+        const btn = this.pendingChoiceTap.btn;
+        this.pendingChoiceTap = null;
+        if (btn && !btn.disabled) {
+          btn.click();
+        }
+        return;
+      }
+
       if (e.pointerId !== this.activePointerId) return;
 
-      // Flush any remaining buffered points before finalizing
       if (this.rafId !== null) {
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
       }
       this.flushPendingPoints();
 
-      // Commit highlighter stroke from liveCanvas to committed canvas
       if (this.currentStroke && this.currentStroke.tool === "highlighter") {
         this.strokes.push(this.currentStroke);
         this.drawHighlighterPathOn(this.ctx, this.currentStroke);
@@ -502,7 +503,7 @@
       this.isErasingStroke = false;
       this.isPenDown = false;
       this.lastSmoothedPt = null;
-      this.lastPenTime = performance.now();
+      this.lastPenEndTime = performance.now();
       document.body.classList.remove("is-pen-writing");
 
       if (this.tool === "eraser") {
@@ -510,43 +511,15 @@
       }
     },
 
-    isLikelyPalm(e) {
-      if (e.pointerType !== "touch") return false;
-      const now = performance.now();
-      // 1. Touch occurring while pen is down or within cooldown after pen hover/draw
-      if (this.isPenDown || now - this.lastPenTime < PALM_COOLDOWN_MS) {
-        return true;
-      }
-      // 2. Large contact ellipse (side of hand / palm resting on tablet screen)
-      const contactSize = Math.max(e.width || 0, e.height || 0);
-      if (contactSize >= PALM_MIN_SIZE_PX) {
-        return true;
-      }
-      return false;
-    },
-
     bindPalmRejection() {
-      // Track pen hover/presence globally (S Pen Air Hover & Apple Pencil Hover)
-      document.addEventListener(
-        "pointermove",
-        (e) => {
-          if (e.pointerType === "pen") {
-            this.lastPenTime = performance.now();
-          }
-        },
-        { capture: true, passive: true }
-      );
-
-      // Capture-phase palm blocker: stops resting palm from pressing ANY button (choices, next, star, toolbar)
+      // ONLY block stray palm touches WHILE pen is actively writing (isPenDown)
+      // or within 180ms right as the pen lifts off.
+      // When NOT writing, 100% of finger taps & clicks work immediately with zero interference!
       document.addEventListener(
         "pointerdown",
         (e) => {
-          if (e.pointerType === "pen") {
-            this.lastPenTime = performance.now();
-            return;
-          }
-          if (this.isLikelyPalm(e)) {
-            this.blockClickUntil = performance.now() + 450;
+          if (e.pointerType !== "touch") return;
+          if (this.isPenDown || performance.now() - this.lastPenEndTime < LIFT_GUARD_MS) {
             e.preventDefault();
             e.stopPropagation();
           }
@@ -554,11 +527,10 @@
         { capture: true }
       );
 
-      // Block synthetic click events generated by rejected palm touches
       document.addEventListener(
         "click",
         (e) => {
-          if (this.isPenDown || performance.now() < this.blockClickUntil) {
+          if (this.isPenDown) {
             e.preventDefault();
             e.stopPropagation();
           }
@@ -568,27 +540,58 @@
     },
 
     bindEvents() {
-      // ONLY stylus (Apple Pencil / S Pen: pointerType === "pen") draws
       this.cardEl.addEventListener("pointerdown", (e) => {
         if (e.pointerType !== "pen") return;
 
-        // Allow stylus to tap control buttons, while drawing freely everywhere else (question, choices, explanations)
+        // Control buttons: let stylus click them directly
         if (e.target && e.target.closest(".btn-star, .btn-detail-toggle, .btn-next, .btn-reveal")) {
           return;
         }
 
+        // Choice buttons: if stylus drags >= 6px -> draw; if quick tap -> select choice!
+        const choiceBtn = e.target && e.target.closest(".choice-btn");
+        if (choiceBtn && !choiceBtn.disabled) {
+          e.preventDefault();
+          try {
+            this.cardEl.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+          this.pendingChoiceTap = {
+            pointerId: e.pointerId,
+            btn: choiceBtn,
+            startRaw: this.getRawPoint(e)
+          };
+          return;
+        }
+
+        // Everywhere else on card (question text, answered choices, explanation, tables): draw immediately!
         e.preventDefault();
         try {
           this.cardEl.setPointerCapture(e.pointerId);
         } catch {
           // ignore
         }
-        this.startStylusAction(e);
+        this.startStylusStroke(e.pointerId, this.getRawPoint(e));
       });
 
       this.cardEl.addEventListener("pointermove", (e) => {
         if (e.pointerType !== "pen") return;
-        this.lastPenTime = performance.now();
+
+        // Check if deferred choice tap turned into a drawing drag
+        if (this.pendingChoiceTap && e.pointerId === this.pendingChoiceTap.pointerId) {
+          const cur = this.getRawPoint(e);
+          const dx = cur.x - this.pendingChoiceTap.startRaw.x;
+          const dy = cur.y - this.pendingChoiceTap.startRaw.y;
+          if (dx * dx + dy * dy >= CHOICE_DRAG_THRESHOLD_PX * CHOICE_DRAG_THRESHOLD_PX) {
+            const startRaw = this.pendingChoiceTap.startRaw;
+            this.pendingChoiceTap = null;
+            this.startStylusStroke(e.pointerId, startRaw);
+            this.pendingPoints.push(cur);
+            this.scheduleFlush();
+          }
+          return;
+        }
 
         // Hover preview for eraser ring (Apple Pencil Hover / S Pen Air Hover)
         if (this.activePointerId === null) {
@@ -617,14 +620,13 @@
       });
 
       const finish = (e) => {
-        if (e.pointerId !== this.activePointerId) return;
         this.endStylusAction(e);
       };
 
       this.cardEl.addEventListener("pointerup", finish);
       this.cardEl.addEventListener("pointercancel", finish);
 
-      // Block iPad Safari page scroll/selection while pen is actively writing
+      // Prevent iPad Safari page scroll only while pen is actively writing
       this.cardEl.addEventListener(
         "touchmove",
         (e) => {

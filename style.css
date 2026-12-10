@@ -59,8 +59,16 @@ html, body {
   line-height: 1.62;
 }
 
-button {
+button,
+label,
+input[type="checkbox"],
+input[type="range"] {
   font-family: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
   cursor: pointer;
 }
 
@@ -157,7 +165,6 @@ code {
   opacity: 0;
   width: 1px;
   height: 1px;
-  pointer-events: none;
 }
 
 .option-check {
@@ -1510,6 +1517,73 @@ body.is-pen-writing {
 
 .btn-ghost:hover {
   color: var(--ink);
+}
+
+/* Tablet & Mobile Touch Ergonomics */
+.option-pill,
+.action-card,
+.week-card,
+.choice-btn,
+.btn-next,
+.btn-reveal,
+.btn-primary,
+.btn-secondary,
+.btn-detail-toggle {
+  min-height: 44px;
+}
+
+.btn-back,
+.btn-small,
+.btn-star,
+.ink-btn {
+  min-height: 36px;
+}
+
+.action-card:active,
+.week-card:active,
+.choice-btn:active:not(:disabled),
+.option-pill:active,
+.btn-next:active,
+.btn-reveal:active,
+.btn-back:active,
+.btn-small:active,
+.btn-star:active,
+.ink-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Prevent iPad Safari sticky-hover double-tap issue on touch-only screens */
+@media (hover: none) {
+  .action-card:hover,
+  .week-card:hover,
+  .option-pill:hover,
+  .choice-btn:hover:not(:disabled),
+  .btn-star:hover,
+  .ink-btn:hover:not(:disabled),
+  .btn-back:hover {
+    border-color: inherit;
+    box-shadow: none;
+  }
+
+  .action-card:hover {
+    border-color: var(--border);
+    background: var(--surface);
+  }
+
+  .action-card.primary:hover {
+    background: linear-gradient(135deg, #1e3a34 0%, #24463e 100%);
+    border-color: var(--accent);
+  }
+
+  .week-card:hover {
+    border-color: var(--border);
+    background: var(--surface);
+  }
+
+  .choice-btn:hover:not(:disabled) {
+    border-color: var(--border);
+    background: var(--surface);
+  }
 }
 
 @media (max-width: 680px) {

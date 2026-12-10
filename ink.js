@@ -511,25 +511,31 @@
       }
     },
 
+    forceResetPenState() {
+      this.currentStroke = null;
+      this.activePointerId = null;
+      this.pendingChoiceTap = null;
+      this.isErasingStroke = false;
+      this.isPenDown = false;
+      this.lastSmoothedPt = null;
+      this.pendingPoints = [];
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      document.body.classList.remove("is-pen-writing");
+      this.hideEraserCursor();
+    },
+
     bindPalmRejection() {
-      // ONLY block stray palm touches WHILE pen is actively writing (isPenDown)
-      // or within 180ms right as the pen lifts off.
-      // When NOT writing, 100% of finger taps & clicks work immediately with zero interference!
-      document.addEventListener(
+      const quizViewEl = document.getElementById("quiz-view") || this.cardEl;
+
+      // Scoped strictly to quiz-view and ONLY while pen is actively down (isPenDown)
+      // Home screen, Result screen, and all non-writing taps are 100% untouched!
+      quizViewEl.addEventListener(
         "pointerdown",
         (e) => {
           if (e.pointerType !== "touch") return;
-          if (this.isPenDown || performance.now() - this.lastPenEndTime < LIFT_GUARD_MS) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-        },
-        { capture: true }
-      );
-
-      document.addEventListener(
-        "click",
-        (e) => {
           if (this.isPenDown) {
             e.preventDefault();
             e.stopPropagation();
@@ -537,6 +543,28 @@
         },
         { capture: true }
       );
+
+      // Guaranteed state cleanup if pen lifts outside card or OS interrupts gesture
+      window.addEventListener("pointerup", (e) => {
+        if (e.pointerId === this.activePointerId || (this.pendingChoiceTap && e.pointerId === this.pendingChoiceTap.pointerId)) {
+          this.endStylusAction(e);
+        }
+      });
+      window.addEventListener("pointercancel", (e) => {
+        if (e.pointerId === this.activePointerId || (this.pendingChoiceTap && e.pointerId === this.pendingChoiceTap.pointerId)) {
+          this.forceResetPenState();
+        }
+      });
+      window.addEventListener("blur", () => {
+        if (this.isPenDown || this.pendingChoiceTap) {
+          this.forceResetPenState();
+        }
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && (this.isPenDown || this.pendingChoiceTap)) {
+          this.forceResetPenState();
+        }
+      });
     },
 
     bindEvents() {

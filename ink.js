@@ -654,6 +654,11 @@
       this.cardEl.addEventListener("pointerup", finish);
       this.cardEl.addEventListener("pointercancel", finish);
 
+      // Block native text selection while writing on tablet/desktop
+      this.cardEl.addEventListener("selectstart", (e) => {
+        e.preventDefault();
+      });
+
       // Prevent iPad Safari page scroll only while pen is actively writing
       this.cardEl.addEventListener(
         "touchmove",

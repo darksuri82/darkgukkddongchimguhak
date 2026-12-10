@@ -833,7 +833,10 @@ code {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
 }
 
-/* Prevent accidental text selection / iOS callout while stylus is writing */
+/* Prevent accidental text selection / iOS callout across quiz view */
+#quiz-view,
+.question-card,
+.ink-toolbar-wrap,
 body.is-pen-writing {
   user-select: none;
   -webkit-user-select: none;

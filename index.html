@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>침구학 기말고사 기출문제</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Home View -->
+    <main id="home-view" class="view">
+      <header class="site-header">
+        <p class="eyebrow">한의대 본과 3학년 · 침구학</p>
+        <h1>기말고사 기출문제</h1>
+        <p class="subtitle" id="total-summary">6주차 · 9~13주차 기출 원문 수록</p>
+      </header>
+
+      <!-- Unified Study Options -->
+      <section class="options-bar" aria-label="학습 설정">
+        <label class="option-pill" for="opt-repeat-wrong">
+          <input type="checkbox" id="opt-repeat-wrong" />
+          <span class="option-check" aria-hidden="true"></span>
+          <span class="option-copy">
+            <span class="option-title">맞출 때까지 반복</span>
+            <span class="option-desc">틀린 문제는 맨 뒤로 이동</span>
+          </span>
+        </label>
+        <label class="option-pill" for="opt-detail-auto">
+          <input type="checkbox" id="opt-detail-auto" checked />
+          <span class="option-check" aria-hidden="true"></span>
+          <span class="option-copy">
+            <span class="option-title">자세한 해설</span>
+            <span class="option-desc">단원 핵심·도표 자동 열기</span>
+          </span>
+        </label>
+        <label class="option-pill compact" for="opt-mcq-only">
+          <input type="checkbox" id="opt-mcq-only" />
+          <span class="option-check" aria-hidden="true"></span>
+          <span class="option-copy">
+            <span class="option-title">객관식만</span>
+          </span>
+        </label>
+      </section>
+
+      <!-- Saved Review Decks (Bookmarks & Wrong Notes) -->
+      <section class="section" id="review-section" hidden>
+        <div class="section-head">
+          <h2>내 복습함</h2>
+        </div>
+        <div class="review-grid" id="review-grid">
+          <div class="review-card bookmark-card" id="bookmark-banner" hidden>
+            <div class="review-card-info">
+              <div class="review-card-title">
+                <svg class="icon-star-inline" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2.75l2.86 5.79 6.39.93-4.62 4.5 1.09 6.36L12 17.32l-5.72 3.01 1.09-6.36-4.62-4.5 6.39-.93L12 2.75z" />
+                </svg>
+                <span>헷갈리는 문제</span>
+              </div>
+              <span class="review-count bookmark" id="bookmark-count-text">0문항</span>
+            </div>
+            <div class="review-actions">
+              <button type="button" class="btn-text" id="btn-clear-bookmarks">비우기</button>
+              <button type="button" class="btn-small bookmark" id="btn-study-bookmarks">풀기</button>
+            </div>
+          </div>
+
+          <div class="review-card wrong-card" id="wrong-banner" hidden>
+            <div class="review-card-info">
+              <div class="review-card-title">
+                <span class="dot-wrong" aria-hidden="true"></span>
+                <span>오답 노트</span>
+              </div>
+              <span class="review-count wrong" id="wrong-count-text">0문항</span>
+            </div>
+            <div class="review-actions">
+              <button type="button" class="btn-text" id="btn-clear-wrong">초기화</button>
+              <button type="button" class="btn-small" id="btn-retry-wrong">풀기</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- All Questions -->
+      <section class="section">
+        <div class="section-head">
+          <h2>전체 풀이</h2>
+        </div>
+        <div class="primary-actions">
+          <button type="button" class="action-card primary" id="btn-all-ordered">
+            <span class="action-title">전체 순서대로</span>
+            <span class="action-meta" id="meta-all-ordered">선지 순서 매번 랜덤</span>
+          </button>
+          <button type="button" class="action-card" id="btn-all-random">
+            <span class="action-title">전체 랜덤</span>
+            <span class="action-meta" id="meta-all-random">무작위 출제</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Week-by-Week -->
+      <section class="section">
+        <div class="section-head">
+          <h2>주차별 풀이</h2>
+          <label class="toggle-label">
+            <input type="checkbox" id="opt-week-random" />
+            <span>주차 내 랜덤</span>
+          </label>
+        </div>
+        <div class="week-grid" id="week-grid"></div>
+      </section>
+
+      <footer class="site-footer">
+        <p>단축키: 객관식 <code>1–5</code> · 다음 <code>Enter</code> / <code>→</code> · 별표 <code>S</code> · 자세한 해설 <code>D</code> · 필기 끄기 <code>Esc</code></p>
+      </footer>
+    </main>
+
+    <!-- Quiz View -->
+    <main id="quiz-view" class="view" hidden>
+      <div class="quiz-topbar">
+        <button type="button" class="btn-back" id="btn-exit-quiz">← 목록</button>
+        <div class="quiz-mode-wrap">
+          <span class="quiz-mode-label" id="quiz-mode-label">전체 순서대로</span>
+          <span class="mode-chip" id="quiz-repeat-chip" hidden>반복</span>
+        </div>
+        <div class="quiz-progress-text" id="quiz-progress-text">
+          <span id="quiz-counter">1 / 163</span>
+          <span class="score-sep" id="quiz-score-sep">·</span>
+          <span class="score-wrap" id="quiz-score-wrap">
+            <span class="score-good" id="quiz-correct-count">0</span>/<span class="score-bad" id="quiz-wrong-count">0</span>
+          </span>
+        </div>
+      </div>
+      <div class="progress-track">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+
+      <!-- Sticky Stylus / Ink Toolbar (Apple Pencil · S Pen only) -->
+      <div class="ink-toolbar-wrap">
+        <div class="ink-toolbar-row">
+          <div class="ink-toolbar" role="toolbar" aria-label="필기 도구">
+            <button type="button" class="ink-btn is-active" id="btn-tool-pen" data-tool="pen" aria-pressed="true" title="기본 펜">
+              <svg class="ink-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M16.86 3.49a2.1 2.1 0 0 1 2.97 2.97L8.2 18.1l-4.2 1.23 1.23-4.2L16.86 3.49z" />
+              </svg>
+              <span>펜</span>
+            </button>
+            <button type="button" class="ink-btn" id="btn-tool-highlighter" data-tool="highlighter" aria-pressed="false" title="형광펜">
+              <svg class="ink-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15.2 4.2l4.6 4.6-9.4 9.4H5.8v-4.6l9.4-9.4zM4 20h16" />
+              </svg>
+              <span>형광펜</span>
+            </button>
+            <button type="button" class="ink-btn" id="btn-tool-eraser" data-tool="eraser" aria-pressed="false" title="지우개">
+              <svg class="ink-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M16.24 3.56l4.2 4.2a2 2 0 0 1 0 2.83L11.5 19.5H6.5l-3-3a2 2 0 0 1 0-2.83l9.91-10.11a2 2 0 0 1 2.83 0zM9.5 19.5h11" />
+              </svg>
+              <span>지우개</span>
+            </button>
+            <span class="ink-divider" aria-hidden="true"></span>
+            <button type="button" class="ink-btn ink-clear" id="btn-tool-clear" disabled title="현재 페이지 필기 지우기">
+              <span>지우기</span>
+            </button>
+          </div>
+
+          <!-- Inline Tool Sub-options -->
+          <div class="ink-subbar" id="ink-sub-pen">
+            <div class="swatch-group" role="radiogroup" aria-label="펜 색상">
+              <button type="button" class="swatch-btn is-selected" data-pen-color="#1c1b18" style="--swatch:#1c1b18" aria-label="검정"></button>
+              <button type="button" class="swatch-btn" data-pen-color="#dc2626" style="--swatch:#dc2626" aria-label="빨강"></button>
+              <button type="button" class="swatch-btn" data-pen-color="#2563eb" style="--swatch:#2563eb" aria-label="파랑"></button>
+            </div>
+            <label class="size-control" title="펜 굵기">
+              <span class="size-dot" id="pen-size-dot"></span>
+              <input type="range" id="range-pen-width" min="1.5" max="6" step="0.5" value="2.5" aria-label="펜 굵기" />
+            </label>
+          </div>
+
+          <div class="ink-subbar" id="ink-sub-highlighter" hidden>
+            <div class="swatch-group" role="radiogroup" aria-label="형광펜 색상">
+              <button type="button" class="swatch-btn is-selected" data-hl-color="rgba(250, 204, 21, 0.36)" style="--swatch:#facc15" aria-label="노랑"></button>
+              <button type="button" class="swatch-btn" data-hl-color="rgba(74, 222, 128, 0.34)" style="--swatch:#4ade80" aria-label="연두"></button>
+              <button type="button" class="swatch-btn" data-hl-color="rgba(244, 114, 182, 0.32)" style="--swatch:#f472b6" aria-label="분홍"></button>
+            </div>
+            <label class="size-control" title="형광펜 굵기">
+              <span class="size-dot hl" id="hl-size-dot"></span>
+              <input type="range" id="range-hl-width" min="12" max="28" step="2" value="18" aria-label="형광펜 굵기" />
+            </label>
+          </div>
+
+          <div class="ink-subbar" id="ink-sub-eraser" hidden>
+            <div class="eraser-mode-group" role="radiogroup" aria-label="지우개 방식">
+              <button type="button" class="mode-seg-btn is-selected" data-eraser-mode="stroke">획 지우개</button>
+              <button type="button" class="mode-seg-btn" data-eraser-mode="area">영역</button>
+            </div>
+            <label class="size-control" id="eraser-size-wrap" hidden title="영역 지우개 크기">
+              <span class="size-dot eraser" id="eraser-size-dot"></span>
+              <input type="range" id="range-eraser-size" min="12" max="48" step="4" value="24" aria-label="지우개 크기" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <article class="question-card" id="question-card">
+        <!-- Handwritten Ink Canvas layered over entire question + explanation card -->
+        <canvas id="ink-canvas" class="ink-canvas" aria-hidden="true"></canvas>
+
+        <div class="question-meta">
+          <div class="question-meta-left">
+            <span class="badge-year" id="q-year">19기출</span>
+            <span class="meta-unit" id="q-unit">6주차 · 1. 脹滿</span>
+            <span class="badge-retry" id="q-retry-badge" hidden>다시 풀기</span>
+          </div>
+          <button
+            type="button"
+            class="btn-star"
+            id="btn-toggle-star"
+            aria-pressed="false"
+            aria-label="헷갈리는 문제로 저장"
+            title="헷갈리는 문제 저장 (S)"
+          >
+            <svg class="star-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2.75l2.86 5.79 6.39.93-4.62 4.5 1.09 6.36L12 17.32l-5.72 3.01 1.09-6.36-4.62-4.5 6.39-.93L12 2.75z" />
+            </svg>
+            <span class="star-label" id="star-label">저장</span>
+          </button>
+        </div>
+
+        <div class="question-body" id="q-body"></div>
+
+        <div class="image-note-box" id="q-image-note" hidden></div>
+
+        <!-- MCQ Choices -->
+        <div class="choices-list" id="choices-list" hidden></div>
+
+        <!-- Short Answer Controls -->
+        <div class="short-answer-area" id="short-answer-area" hidden>
+          <button type="button" class="btn-reveal" id="btn-reveal-short">정답 확인</button>
+          <div class="short-answer-result" id="short-answer-result" hidden>
+            <div class="short-answer-label">정답</div>
+            <div class="short-answer-value" id="short-answer-value"></div>
+          </div>
+        </div>
+
+        <!-- Explanation -->
+        <div class="explanation-box" id="explanation-box" hidden>
+          <div class="exp-block exp-flow-block">
+            <div class="exp-label">핵심 풀이</div>
+            <div class="exp-flow" id="exp-algorithm"></div>
+          </div>
+
+          <div class="exp-note" id="exp-note" hidden></div>
+
+          <!-- Toggleable Detailed Unit Summary & Comparison Table -->
+          <div class="detail-guide-wrap" id="detail-guide-wrap" hidden>
+            <button
+              type="button"
+              class="btn-detail-toggle"
+              id="btn-toggle-detail"
+              aria-expanded="false"
+            >
+              <span class="detail-toggle-left">
+                <span class="detail-badge">자세한 해설</span>
+                <span class="detail-title" id="detail-toggle-title">단원 핵심 개념 · 변증 비교표</span>
+              </span>
+              <span class="detail-toggle-action" id="detail-toggle-action">열기 ▾</span>
+            </button>
+
+            <div class="detail-guide-body" id="detail-guide-body" hidden>
+              <div class="guide-base-points" id="guide-base-points" hidden></div>
+              <ul class="guide-overview" id="guide-overview" hidden></ul>
+              <div class="guide-table-scroll" id="guide-table-wrap" hidden>
+                <table class="guide-table" id="guide-table"></table>
+              </div>
+              <div class="guide-tip" id="guide-tip" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer Nav -->
+        <div class="quiz-footer" id="quiz-footer" hidden>
+          <span class="requeue-notice" id="requeue-notice" hidden>틀린 문제 · 맨 뒤로 이동됨</span>
+          <button type="button" class="btn-next" id="btn-next-question">다음 문제 →</button>
+        </div>
+      </article>
+    </main>
+
+    <!-- Result View -->
+    <main id="result-view" class="view" hidden>
+      <div class="result-card">
+        <p class="eyebrow" id="result-mode-label">풀이 완료</p>
+        <h2 class="result-score" id="result-percent">0%</h2>
+        <p class="result-detail" id="result-detail">총 0문항 중 0문항 정답</p>
+
+        <div class="result-stats">
+          <div class="stat-item">
+            <span class="stat-label" id="res-label-1">정답</span>
+            <span class="stat-value good" id="res-correct">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label" id="res-label-2">오답</span>
+            <span class="stat-value bad" id="res-wrong">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label" id="res-label-3">전체</span>
+            <span class="stat-value" id="res-total">0</span>
+          </div>
+        </div>
+
+        <div class="result-actions">
+          <button type="button" class="btn-primary" id="btn-result-retry-wrong" hidden>틀린 문제만 다시 풀기</button>
+          <button type="button" class="btn-secondary" id="btn-result-restart">같은 범위 다시 풀기</button>
+          <button type="button" class="btn-ghost" id="btn-result-home">목록으로</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Data & Scripts -->
+  <script src="data/hanja-readings.js"></script>
+  <script src="data/hanja-readings-extra.js"></script>
+  <script src="data/unit-guides-1.js"></script>
+  <script src="data/unit-guides-2.js"></script>
+  <script src="data/week6.js"></script>
+  <script src="data/week9.js"></script>
+  <script src="data/week10.js"></script>
+  <script src="data/week11.js"></script>
+  <script src="data/week12.js"></script>
+  <script src="data/week13.js"></script>
+  <script src="ink.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

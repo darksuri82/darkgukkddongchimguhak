@@ -793,7 +793,6 @@ code {
   padding: 24px 26px 26px;
   box-shadow: var(--shadow-card);
   overflow: clip;
-  touch-action: pan-y;
 }
 
 .question-card.is-pen-active {
@@ -960,7 +959,6 @@ body.is-pen-writing {
   display: flex;
   flex-direction: column;
   gap: 9px;
-  touch-action: pan-y;
 }
 
 .choice-btn {
@@ -976,7 +974,6 @@ body.is-pen-writing {
   font-size: 15px;
   line-height: 1.58;
   color: var(--ink);
-  touch-action: pan-y;
   transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 

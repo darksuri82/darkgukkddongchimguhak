@@ -702,11 +702,35 @@
         e.preventDefault();
       });
 
-      // Prevent browser from hijacking active stylus strokes into vertical scroll (fixes mid-stroke pointercancel!)
+      // Detect iPadOS Safari Apple Pencil touch (touchType === "stylus")
+      const isStylusTouchEvent = (te) => {
+        if (!te.touches || !te.touches.length) return false;
+        for (let i = 0; i < te.touches.length; i++) {
+          if (te.touches[i].touchType === "stylus") return true;
+        }
+        return false;
+      };
+
+      // Prevent BOTH iPadOS Safari & Android Chrome from hijacking vertical pen strokes into scroll
+      // while leaving finger (touchType === "direct") scrolling 100% native!
+      this.cardEl.addEventListener(
+        "touchstart",
+        (e) => {
+          if (this.isPenDown || this.pendingChoiceTap || isStylusTouchEvent(e)) {
+            // Still allow stylus taps on control buttons
+            if (e.target && e.target.closest(".btn-star, .btn-detail-toggle, .btn-next, .btn-prev, .btn-reveal")) {
+              return;
+            }
+            e.preventDefault();
+          }
+        },
+        { passive: false }
+      );
+
       this.cardEl.addEventListener(
         "touchmove",
         (e) => {
-          if (this.isPenDown || this.pendingChoiceTap) {
+          if (this.isPenDown || this.pendingChoiceTap || isStylusTouchEvent(e)) {
             e.preventDefault();
           }
         },

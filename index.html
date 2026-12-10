@@ -246,10 +246,11 @@
           </div>
         </div>
 
-        <!-- Quick Next Bar (right below choices so you don't have to scroll past explanations) -->
+        <!-- Quick Nav Bar (right below choices: Prev & Next without scrolling past explanations) -->
         <div class="quiz-quick-next" id="quiz-quick-next" hidden>
+          <button type="button" class="btn-prev" id="btn-prev-question-top" hidden>← 이전</button>
           <span class="requeue-notice" id="requeue-notice-top" hidden>틀린 문제 · 맨 뒤로 이동됨</span>
-          <button type="button" class="btn-next" id="btn-next-question-top">다음 문제 →</button>
+          <button type="button" class="btn-next" id="btn-next-question-top" hidden>다음 문제 →</button>
         </div>
 
         <!-- Explanation -->
@@ -289,8 +290,9 @@
 
         <!-- Footer Nav -->
         <div class="quiz-footer" id="quiz-footer" hidden>
+          <button type="button" class="btn-prev" id="btn-prev-question" hidden>← 이전</button>
           <span class="requeue-notice" id="requeue-notice" hidden>틀린 문제 · 맨 뒤로 이동됨</span>
-          <button type="button" class="btn-next" id="btn-next-question">다음 문제 →</button>
+          <button type="button" class="btn-next" id="btn-next-question" hidden>다음 문제 →</button>
         </div>
       </article>
     </main>

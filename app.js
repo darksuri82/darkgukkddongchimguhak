@@ -18,13 +18,13 @@
     { week: 13, label: "13주차", topics: "耳鳴 · 耳聾 · 鼻淵·鼻齄 · 口苦 · 重舌·木舌 · 齒痛 · 咽喉·失音 · 피부질환 · 원형탈모" }
   ];
 
-  // State
+  // State (indexed session history so Prev/Next preserves answers & ink within the same test)
   let session = {
     modeLabel: "",
     sourceFn: null,
     repeatWrong: false,
-    queue: [],
-    currentItem: null,
+    items: [],
+    cursor: 0,
     initialTotal: 0,
     completedCount: 0,
     mcqCorrectCount: 0,
@@ -32,8 +32,6 @@
     shortViewedCount: 0,
     totalAttempts: 0,
     sessionWrongIds: [],
-    answered: false,
-    currentShuffledChoices: [],
     detailExpanded: true
   };
 
@@ -114,10 +112,12 @@
   const guideTipEl = document.getElementById("guide-tip");
 
   const quizQuickNextEl = document.getElementById("quiz-quick-next");
+  const btnPrevQuestionTop = document.getElementById("btn-prev-question-top");
   const requeueNoticeTopEl = document.getElementById("requeue-notice-top");
   const btnNextQuestionTop = document.getElementById("btn-next-question-top");
 
   const quizFooterEl = document.getElementById("quiz-footer");
+  const btnPrevQuestion = document.getElementById("btn-prev-question");
   const requeueNoticeEl = document.getElementById("requeue-notice");
   const btnNextQuestion = document.getElementById("btn-next-question");
 
@@ -576,8 +576,17 @@
       modeLabel,
       sourceFn,
       repeatWrong,
-      queue: list.map((q) => ({ q, isRetry: false })),
-      currentItem: null,
+      items: list.map((q) => ({
+        q,
+        isRetry: false,
+        answered: false,
+        shuffledChoices: null,
+        selectedIdx: null,
+        wasCorrect: null,
+        requeued: false,
+        strokes: []
+      })),
+      cursor: 0,
       initialTotal: list.length,
       completedCount: 0,
       mcqCorrectCount: 0,
@@ -585,27 +594,36 @@
       shortViewedCount: 0,
       totalAttempts: 0,
       sessionWrongIds: [],
-      answered: false,
-      currentShuffledChoices: [],
       detailExpanded: optDetailAuto.checked
     };
 
     quizModeLabelEl.textContent = modeLabel;
     quizRepeatChipEl.hidden = !repeatWrong;
     showView("quiz");
-    loadNextFromQueue();
+    renderCurrentItem();
+  }
+
+  function getCurrentItem() {
+    return session.items[session.cursor] || null;
+  }
+
+  function saveCurrentStrokes() {
+    const item = getCurrentItem();
+    if (item && window.InkOverlay) {
+      item.strokes = window.InkOverlay.exportStrokes();
+    }
   }
 
   function updateQuizTopbar() {
     const total = session.initialTotal;
     if (session.repeatWrong) {
-      const remaining = session.queue.length + (session.currentItem && !session.answered ? 1 : 0);
+      const remaining = session.items.filter((it) => !it.answered || it.requeued).length;
       quizCounterEl.textContent = `완료 ${session.completedCount} / ${total}`;
       quizScoreSepEl.hidden = false;
-      quizScoreWrapEl.textContent = `남음 ${remaining}`;
+      quizScoreWrapEl.textContent = `남음 ${Math.max(0, total - session.completedCount)}`;
       progressBarEl.style.width = `${(session.completedCount / total) * 100}%`;
     } else {
-      const currentNum = Math.min(session.completedCount + (session.answered ? 0 : 1), total);
+      const currentNum = session.cursor + 1;
       quizCounterEl.textContent = `${currentNum} / ${total}`;
       quizScoreSepEl.hidden = false;
       quizScoreWrapEl.innerHTML = `<span class="score-good" id="quiz-correct-count">${session.mcqCorrectCount}</span>/<span class="score-bad" id="quiz-wrong-count">${session.mcqWrongCount}</span>`;
@@ -613,24 +631,46 @@
     }
   }
 
-  function loadNextFromQueue() {
-    if (window.InkOverlay) {
-      window.InkOverlay.clear();
-    }
+  function updateNavBars(item) {
+    const hasPrev = session.cursor > 0;
+    const isLast = session.cursor >= session.items.length - 1;
+    const nextLabel = isLast ? "결과 보기 →" : "다음 문제 →";
 
-    if (session.queue.length === 0) {
+    btnPrevQuestionTop.hidden = !hasPrev;
+    btnPrevQuestion.hidden = !hasPrev;
+
+    if (item.answered) {
+      btnNextQuestionTop.textContent = nextLabel;
+      btnNextQuestion.textContent = nextLabel;
+      btnNextQuestionTop.hidden = false;
+      btnNextQuestion.hidden = false;
+
+      const showRequeue = Boolean(item.requeued);
+      requeueNoticeTopEl.hidden = !showRequeue;
+      requeueNoticeEl.hidden = !showRequeue;
+
+      quizQuickNextEl.hidden = false;
+      quizFooterEl.hidden = false;
+    } else {
+      btnNextQuestionTop.hidden = true;
+      btnNextQuestion.hidden = true;
+      requeueNoticeTopEl.hidden = true;
+      requeueNoticeEl.hidden = true;
+
+      // Even before answering, show Prev button if cursor > 0 (e.g. accidental Next tap)
+      quizQuickNextEl.hidden = !hasPrev;
+      quizFooterEl.hidden = true;
+    }
+  }
+
+  // Render Current Question (restoring answered state & ink if revisiting within the same session)
+  function renderCurrentItem() {
+    const item = getCurrentItem();
+    if (!item) {
       renderResult();
       return;
     }
-
-    session.currentItem = session.queue.shift();
-    session.answered = false;
-    renderQuestion();
-  }
-
-  // Render Current Question
-  function renderQuestion() {
-    const { q, isRetry } = session.currentItem;
+    const { q, isRetry } = item;
 
     updateQuizTopbar();
 
@@ -649,28 +689,21 @@
       qImageNoteEl.hidden = true;
     }
 
-    // Reset explanation & footer
-    expBoxEl.hidden = true;
-    detailGuideWrapEl.hidden = true;
-    quizQuickNextEl.hidden = true;
-    requeueNoticeTopEl.hidden = true;
-    quizFooterEl.hidden = true;
-    requeueNoticeEl.hidden = true;
-
     if (q.type === "mcq") {
       shortAreaEl.hidden = true;
       choicesListEl.hidden = false;
       choicesListEl.innerHTML = "";
 
-      // Shuffle choices every single time
-      const indexed = q.choices.map((text, idx) => ({
-        text,
-        isCorrect: idx === q.answerIndex
-      }));
-      const shuffled = shuffleArray(indexed);
-      session.currentShuffledChoices = shuffled;
+      // Freeze shuffled choice order for this slot so going Prev/Next shows exact same choices
+      if (!item.shuffledChoices) {
+        const indexed = q.choices.map((text, idx) => ({
+          text,
+          isCorrect: idx === q.answerIndex
+        }));
+        item.shuffledChoices = shuffleArray(indexed);
+      }
 
-      shuffled.forEach((choice, displayIdx) => {
+      item.shuffledChoices.forEach((choice, displayIdx) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "choice-btn";
@@ -680,20 +713,42 @@
           <span class="choice-text"></span>
         `;
         btn.querySelector(".choice-text").textContent = choice.text;
-        btn.addEventListener("click", () => handleMcqSelect(displayIdx));
+
+        if (item.answered) {
+          btn.disabled = true;
+          if (choice.isCorrect) {
+            btn.classList.add("is-correct");
+          } else if (displayIdx === item.selectedIdx && !choice.isCorrect) {
+            btn.classList.add("is-wrong");
+          } else {
+            btn.classList.add("is-dimmed");
+          }
+        } else {
+          btn.addEventListener("click", () => handleMcqSelect(displayIdx));
+        }
+
         choicesListEl.appendChild(btn);
       });
     } else {
-      // Short answer / recall card
       choicesListEl.hidden = true;
       shortAreaEl.hidden = false;
-      btnRevealShort.hidden = false;
-      shortResultEl.hidden = true;
       renderRichExplanationText(shortValueEl, q.answerText || "");
+      btnRevealShort.hidden = item.answered;
+      shortResultEl.hidden = !item.answered;
     }
 
+    if (item.answered) {
+      showExplanation(q);
+    } else {
+      expBoxEl.hidden = true;
+      detailGuideWrapEl.hidden = true;
+    }
+
+    updateNavBars(item);
+
+    // Restore this slot's ink strokes (empty on fresh question, preserved when revisiting!)
     if (window.InkOverlay) {
-      requestAnimationFrame(() => window.InkOverlay.syncSize(true));
+      requestAnimationFrame(() => window.InkOverlay.loadStrokes(item.strokes));
     }
   }
 
@@ -716,20 +771,23 @@
   }
 
   function handleMcqSelect(selectedIdx) {
-    if (session.answered) return;
-    session.answered = true;
+    const item = getCurrentItem();
+    if (!item || item.answered) return;
+    item.answered = true;
+    item.selectedIdx = selectedIdx;
     session.totalAttempts += 1;
 
-    const { q } = session.currentItem;
+    const { q } = item;
     const buttons = choicesListEl.querySelectorAll(".choice-btn");
-    const chosen = session.currentShuffledChoices[selectedIdx];
+    const chosen = item.shuffledChoices[selectedIdx];
+    item.wasCorrect = chosen.isCorrect;
 
     buttons.forEach((btn, idx) => {
       btn.disabled = true;
-      const item = session.currentShuffledChoices[idx];
-      if (item.isCorrect) {
+      const c = item.shuffledChoices[idx];
+      if (c.isCorrect) {
         btn.classList.add("is-correct");
-      } else if (idx === selectedIdx && !item.isCorrect) {
+      } else if (idx === selectedIdx && !c.isCorrect) {
         btn.classList.add("is-wrong");
       } else {
         btn.classList.add("is-dimmed");
@@ -740,8 +798,7 @@
       session.mcqCorrectCount += 1;
       session.completedCount += 1;
       removeWrongId(q.id);
-      requeueNoticeEl.hidden = true;
-      requeueNoticeTopEl.hidden = true;
+      item.requeued = false;
     } else {
       session.mcqWrongCount += 1;
       if (!session.sessionWrongIds.includes(q.id)) {
@@ -750,53 +807,62 @@
       addWrongId(q.id);
 
       if (session.repeatWrong) {
-        session.queue.push({ q, isRetry: true });
-        requeueNoticeEl.hidden = false;
-        requeueNoticeTopEl.hidden = false;
+        // Push a fresh retry slot to the back of the session
+        session.items.push({
+          q,
+          isRetry: true,
+          answered: false,
+          shuffledChoices: null,
+          selectedIdx: null,
+          wasCorrect: null,
+          requeued: false,
+          strokes: []
+        });
+        item.requeued = true;
       } else {
         session.completedCount += 1;
-        requeueNoticeEl.hidden = true;
-        requeueNoticeTopEl.hidden = true;
+        item.requeued = false;
       }
     }
 
     updateQuizTopbar();
     showExplanation(q);
-
-    const nextLabel = session.queue.length === 0 ? "결과 보기 →" : "다음 문제 →";
-    btnNextQuestion.textContent = nextLabel;
-    btnNextQuestionTop.textContent = nextLabel;
-    quizQuickNextEl.hidden = false;
-    quizFooterEl.hidden = false;
+    updateNavBars(item);
   }
 
   function handleRevealShort() {
-    if (session.answered) return;
-    session.answered = true;
+    const item = getCurrentItem();
+    if (!item || item.answered) return;
+    item.answered = true;
     session.shortViewedCount += 1;
     session.completedCount += 1;
 
-    const { q } = session.currentItem;
+    const { q } = item;
     btnRevealShort.hidden = true;
     shortResultEl.hidden = false;
-    requeueNoticeEl.hidden = true;
-    requeueNoticeTopEl.hidden = true;
 
     updateQuizTopbar();
     showExplanation(q);
+    updateNavBars(item);
+  }
 
-    const nextLabel = session.queue.length === 0 ? "결과 보기 →" : "다음 문제 →";
-    btnNextQuestion.textContent = nextLabel;
-    btnNextQuestionTop.textContent = nextLabel;
-    quizQuickNextEl.hidden = false;
-    quizFooterEl.hidden = false;
+  function goPrev() {
+    if (session.cursor <= 0) return;
+    saveCurrentStrokes();
+    session.cursor -= 1;
+    renderCurrentItem();
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function goNext() {
-    if (!session.answered) return;
-    if (session.queue.length > 0) {
-      loadNextFromQueue();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    const item = getCurrentItem();
+    if (!item || !item.answered) return;
+    saveCurrentStrokes();
+
+    if (session.cursor < session.items.length - 1) {
+      session.cursor += 1;
+      renderCurrentItem();
+      window.scrollTo({ top: 0, behavior: "instant" });
     } else {
       if (window.InkOverlay) {
         window.InkOverlay.clear();
@@ -894,9 +960,10 @@
   });
 
   btnToggleStar.addEventListener("click", () => {
-    if (!session.currentItem) return;
-    toggleBookmark(session.currentItem.q.id);
-    updateStarButton(session.currentItem.q.id);
+    const item = getCurrentItem();
+    if (!item) return;
+    toggleBookmark(item.q.id);
+    updateStarButton(item.q.id);
   });
 
   btnToggleDetail.addEventListener("click", () => {
@@ -943,6 +1010,8 @@
   rangeEraserSize.addEventListener("input", () => window.InkOverlay && window.InkOverlay.setEraserSize(rangeEraserSize.value));
 
   btnRevealShort.addEventListener("click", handleRevealShort);
+  btnPrevQuestion.addEventListener("click", goPrev);
+  btnPrevQuestionTop.addEventListener("click", goPrev);
   btnNextQuestion.addEventListener("click", goNext);
   btnNextQuestionTop.addEventListener("click", goNext);
 
@@ -966,8 +1035,9 @@
 
   // Keyboard shortcuts
   document.addEventListener("keydown", (e) => {
-    if (quizView.hidden || !session.currentItem) return;
-    const { q } = session.currentItem;
+    const item = getCurrentItem();
+    if (quizView.hidden || !item) return;
+    const { q } = item;
 
     if ((e.key === "s" || e.key === "S") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
@@ -977,29 +1047,35 @@
     }
 
     if ((e.key === "d" || e.key === "D") && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (session.answered && !detailGuideWrapEl.hidden) {
+      if (item.answered && !detailGuideWrapEl.hidden) {
         e.preventDefault();
         setDetailExpanded(!session.detailExpanded);
       }
       return;
     }
 
+    if (e.key === "ArrowLeft" && session.cursor > 0) {
+      e.preventDefault();
+      goPrev();
+      return;
+    }
+
     if (q.type === "mcq") {
-      if (!session.answered && e.key >= "1" && e.key <= "5") {
+      if (!item.answered && e.key >= "1" && e.key <= "5") {
         const idx = Number(e.key) - 1;
-        if (idx < session.currentShuffledChoices.length) {
+        if (item.shuffledChoices && idx < item.shuffledChoices.length) {
           e.preventDefault();
           handleMcqSelect(idx);
         }
-      } else if (session.answered && (e.key === "Enter" || e.key === "ArrowRight" || e.key === " ")) {
+      } else if (item.answered && (e.key === "Enter" || e.key === "ArrowRight" || e.key === " ")) {
         e.preventDefault();
         goNext();
       }
     } else {
-      if (!session.answered && (e.key === "Enter" || e.key === " ")) {
+      if (!item.answered && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
         handleRevealShort();
-      } else if (session.answered && (e.key === "Enter" || e.key === "ArrowRight" || e.key === " ")) {
+      } else if (item.answered && (e.key === "Enter" || e.key === "ArrowRight" || e.key === " ")) {
         e.preventDefault();
         goNext();
       }

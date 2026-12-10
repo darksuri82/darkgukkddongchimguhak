@@ -129,6 +129,19 @@
       });
     },
 
+    exportStrokes() {
+      // Shallow-copy stroke array (each stroke object is immutable once finished)
+      return this.strokes.slice();
+    },
+
+    loadStrokes(savedStrokes) {
+      this.forceResetPenState();
+      this.strokes = Array.isArray(savedStrokes) ? savedStrokes.slice() : [];
+      this.syncSize(true);
+      this.redrawCommitted();
+      this.emitState();
+    },
+
     clear() {
       this.strokes = [];
       this.currentStroke = null;
@@ -452,6 +465,7 @@
       this.pendingPoints = [];
       this.lastSmoothedPt = null;
       document.body.classList.add("is-pen-writing");
+      this.cardEl.classList.add("is-pen-active");
 
       const pt = this.smoothPoint(startRawPt);
 
@@ -523,6 +537,7 @@
       this.lastSmoothedPt = null;
       this.lastPenEndTime = performance.now();
       document.body.classList.remove("is-pen-writing");
+      this.cardEl.classList.remove("is-pen-active");
       this.hideEraserCursor();
     },
 
@@ -539,6 +554,7 @@
         this.rafId = null;
       }
       document.body.classList.remove("is-pen-writing");
+      if (this.cardEl) this.cardEl.classList.remove("is-pen-active");
       this.hideEraserCursor();
     },
 
@@ -587,7 +603,7 @@
         if (e.pointerType !== "pen") return;
 
         // Control buttons: let stylus click them directly
-        if (e.target && e.target.closest(".btn-star, .btn-detail-toggle, .btn-next, .btn-reveal")) {
+        if (e.target && e.target.closest(".btn-star, .btn-detail-toggle, .btn-next, .btn-prev, .btn-reveal")) {
           return;
         }
 
@@ -685,17 +701,6 @@
       this.cardEl.addEventListener("contextmenu", (e) => {
         e.preventDefault();
       });
-
-      // Prevent iPad Safari page scroll only while pen is actively writing
-      this.cardEl.addEventListener(
-        "touchmove",
-        (e) => {
-          if (this.isPenDown) {
-            e.preventDefault();
-          }
-        },
-        { passive: false }
-      );
     }
   };
 

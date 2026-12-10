@@ -56,6 +56,8 @@ html, body {
   color: var(--ink);
   font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   line-height: 1.62;
 }
 
@@ -790,8 +792,12 @@ code {
   border-radius: var(--radius);
   padding: 24px 26px 26px;
   box-shadow: var(--shadow-card);
-  overflow: hidden;
+  overflow: clip;
   touch-action: pan-y;
+}
+
+.question-card.is-pen-active {
+  touch-action: none;
 }
 
 .ink-canvas {
@@ -954,6 +960,7 @@ body.is-pen-writing {
   display: flex;
   flex-direction: column;
   gap: 9px;
+  touch-action: pan-y;
 }
 
 .choice-btn {
@@ -969,6 +976,7 @@ body.is-pen-writing {
   font-size: 15px;
   line-height: 1.58;
   color: var(--ink);
+  touch-action: pan-y;
   transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 
@@ -1078,13 +1086,35 @@ body.is-pen-writing {
   color: #2f7d4e;
 }
 
-/* Quick Next Bar right below choices */
+/* Quick Nav Bar right below choices */
 .quiz-quick-next {
   margin-top: 16px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-prev {
+  margin-right: auto;
+  padding: 10px 16px;
+  min-height: 44px;
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.btn-prev:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.btn-prev:active {
+  transform: scale(0.985);
 }
 
 /* Explanation Box — Visual & Structured */
@@ -1390,7 +1420,6 @@ body.is-pen-writing {
 }
 
 .requeue-notice {
-  margin-right: auto;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--wrong-ink);

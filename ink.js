@@ -12,7 +12,7 @@
    * - Dual-canvas 120Hz rAF-batched EMA smoothing + visible circular eraser ring (stroke & area)
    */
   const LIFT_GUARD_MS = 180;
-  const CHOICE_DRAG_THRESHOLD_PX = 6;
+  const CHOICE_DRAG_THRESHOLD_PX = 10;
   const STROKE_ERASER_RADIUS = 13;
 
   const InkOverlay = {
@@ -137,7 +137,7 @@
     loadStrokes(savedStrokes) {
       this.forceResetPenState();
       this.strokes = Array.isArray(savedStrokes) ? savedStrokes.slice() : [];
-      this.syncSize(true);
+      this.syncSize(false);
       this.redrawCommitted();
       this.emitState();
     },
@@ -158,7 +158,6 @@
       if (this.ctx) this.ctx.clearRect(0, 0, this.width, this.height);
       if (this.liveCtx) this.liveCtx.clearRect(0, 0, this.width, this.height);
       this.hideEraserCursor();
-      document.body.classList.remove("is-pen-writing");
       this.emitState();
     },
 
@@ -464,8 +463,6 @@
       this.activePointerId = pointerId;
       this.pendingPoints = [];
       this.lastSmoothedPt = null;
-      document.body.classList.add("is-pen-writing");
-      this.cardEl.classList.add("is-pen-active");
 
       const pt = this.smoothPoint(startRawPt);
 
@@ -536,8 +533,6 @@
       this.tempEraserActive = false;
       this.lastSmoothedPt = null;
       this.lastPenEndTime = performance.now();
-      document.body.classList.remove("is-pen-writing");
-      this.cardEl.classList.remove("is-pen-active");
       this.hideEraserCursor();
     },
 
@@ -553,8 +548,6 @@
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
       }
-      document.body.classList.remove("is-pen-writing");
-      if (this.cardEl) this.cardEl.classList.remove("is-pen-active");
       this.hideEraserCursor();
     },
 
@@ -702,35 +695,11 @@
         e.preventDefault();
       });
 
-      // Detect iPadOS Safari Apple Pencil touch (touchType === "stylus")
-      const isStylusTouchEvent = (te) => {
-        if (!te.touches || !te.touches.length) return false;
-        for (let i = 0; i < te.touches.length; i++) {
-          if (te.touches[i].touchType === "stylus") return true;
-        }
-        return false;
-      };
-
-      // Prevent BOTH iPadOS Safari & Android Chrome from hijacking vertical pen strokes into scroll
-      // while leaving finger (touchType === "direct") scrolling 100% native!
-      this.cardEl.addEventListener(
-        "touchstart",
-        (e) => {
-          if (this.isPenDown || this.pendingChoiceTap || isStylusTouchEvent(e)) {
-            // Still allow stylus taps on control buttons
-            if (e.target && e.target.closest(".btn-star, .btn-detail-toggle, .btn-next, .btn-prev, .btn-reveal")) {
-              return;
-            }
-            e.preventDefault();
-          }
-        },
-        { passive: false }
-      );
-
+      // Prevent iPad Safari / Android Chrome page scroll only while pen is actively writing
       this.cardEl.addEventListener(
         "touchmove",
         (e) => {
-          if (this.isPenDown || this.pendingChoiceTap || isStylusTouchEvent(e)) {
+          if (this.isPenDown) {
             e.preventDefault();
           }
         },

@@ -701,6 +701,17 @@
       this.cardEl.addEventListener("contextmenu", (e) => {
         e.preventDefault();
       });
+
+      // Prevent browser from hijacking active stylus strokes into vertical scroll (fixes mid-stroke pointercancel!)
+      this.cardEl.addEventListener(
+        "touchmove",
+        (e) => {
+          if (this.isPenDown || this.pendingChoiceTap) {
+            e.preventDefault();
+          }
+        },
+        { passive: false }
+      );
     }
   };
 

@@ -905,9 +905,10 @@
 
     updateNavBars(item);
 
-    // Restore this slot's ink strokes (empty on fresh question, preserved when revisiting!)
+    // Restore this slot's ink strokes immediately so saveSessionState() never captures the previous slot's ink
     if (window.InkOverlay) {
-      requestAnimationFrame(() => window.InkOverlay.loadStrokes(item.strokes));
+      window.InkOverlay.loadStrokes(item.strokes);
+      requestAnimationFrame(() => window.InkOverlay.syncSize(false));
     }
   }
 

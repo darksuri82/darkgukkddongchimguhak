@@ -137,6 +137,7 @@
     loadStrokes(savedStrokes) {
       this.forceResetPenState();
       this.strokes = Array.isArray(savedStrokes) ? savedStrokes.slice() : [];
+      if (this.liveCtx) this.liveCtx.clearRect(0, 0, this.width, this.height);
       this.syncSize(false);
       this.redrawCommitted();
       this.emitState();
